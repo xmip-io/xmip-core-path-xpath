@@ -3,7 +3,7 @@ name = "xmip-core-path-xpath"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
-repository = "https://github.com/IlleNilsson/xmip-core-path-xpath"
+repository = "https://github.com/xmip-io/xmip-core-path-xpath"
 description = "XPath path technology: reads and writes one value in an XML Stream by XPath 1.0, for promote, demote, route and process. A xmip-core-path technology."
 publish.workspace = true
 

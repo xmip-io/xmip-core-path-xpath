@@ -1,7 +1,7 @@
 # xmip-core-path-xpath
 
 The `xpath` path technology, a technology of
-[xmip-core-path](https://github.com/IlleNilsson/xmip-core-path). It carries
+[xmip-core-path](https://github.com/xmip-io/xmip-core-path). It carries
 `XPathLanguage`, the `PathLanguage` for the language `xpath`: an expression is
 checked when configuration compiles it and built once per thread that
 evaluates it (the engine's model and a compiled `XPath` are not thread-safe),
@@ -28,4 +28,4 @@ route and process read.
 ## Verification
 
 The included workflow is manual-only and calls the versioned shared workflow at
-`IlleNilsson/.github@v1`.
+`xmip-io/.github@v1`.
