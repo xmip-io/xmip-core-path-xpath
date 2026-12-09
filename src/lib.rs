@@ -43,6 +43,7 @@ pub use expression::{Expression, Ready, Selected};
 pub use path::Namespaces;
 
 /// The language `xpath`.
+#[derive(Debug)]
 pub struct XPathLanguage;
 
 impl PathLanguage for XPathLanguage {
@@ -71,7 +72,10 @@ impl CompiledExpression for Expression {
                 .map(|node| ScalarValue::Text(node.string_value())),
             Value::Boolean(flag) => Some(ScalarValue::Bool(flag)),
             // Whole and within i64: the guard makes the cast exact.
-            #[allow(clippy::cast_possible_truncation)]
+            #[expect(
+                clippy::cast_possible_truncation,
+                reason = "whole and within i64: the guard makes the cast exact"
+            )]
             Value::Number(number) if number.fract() == 0.0 && number.abs() < 9.0e15 => {
                 Some(ScalarValue::Integer(number as i64))
             }
@@ -127,9 +131,9 @@ mod tests {
     fn id_in(document: &str) -> Option<ScalarValue> {
         let order = stream(document);
         compiled("/o:order/o:id")
-            .expect("compiles")
+            .expect("the expression should compile")
             .read(&Content::of(&order))
-            .expect("reads")
+            .expect("the expression should read")
     }
 
     #[test]
@@ -156,9 +160,9 @@ mod tests {
         let order = stream(below);
         assert_eq!(
             compiled("/envelope/body/o:order/o:id")
-                .expect("compiles")
+                .expect("the expression should compile")
                 .read(&Content::of(&order))
-                .expect("reads"),
+                .expect("the expression should read"),
             Some(ScalarValue::Text("A1".into()))
         );
     }
@@ -167,7 +171,7 @@ mod tests {
     fn a_prefix_the_namespaces_do_not_bind_is_refused_as_it_compiles() {
         let refused = compiled("/o:order/p:id[@q:x = 'r:s']")
             .map(drop)
-            .expect_err("refused");
+            .expect_err("a prefix not bound should be refused");
         assert_eq!(
             refused.message,
             "XPath \"/o:order/p:id[@q:x = 'r:s']\" uses the prefix p, q, which the \
@@ -176,7 +180,7 @@ mod tests {
         let refused = XPathLanguage
             .compile("/o:order", &Namespaces::new())
             .map(drop)
-            .expect_err("refused");
+            .expect_err("a prefix not bound should be refused");
         assert!(
             refused.message.contains("the prefix o,"),
             "{}",
@@ -190,15 +194,20 @@ mod tests {
         let order = stream(ORDER);
         let content = Content::of(&order);
         let invoice = Namespaces::new().bind("o", "urn:example:invoice");
-        let as_order = compiled("/o:order/o:id").expect("compiles");
+        let as_order = compiled("/o:order/o:id").expect("the expression should compile");
         let as_invoice = XPathLanguage
             .compile("/o:order/o:id", &invoice)
-            .expect("compiles");
+            .expect("the expression should compile");
         assert_eq!(
-            as_order.read(&content).expect("reads"),
+            as_order.read(&content).expect("the expression should read"),
             Some(ScalarValue::Text("A1".into()))
         );
-        assert_eq!(as_invoice.read(&content).expect("reads"), None);
+        assert_eq!(
+            as_invoice
+                .read(&content)
+                .expect("the expression should read"),
+            None
+        );
         assert!(BUILT_HERE.with(|here| here.borrow()["/o:order/o:id"].len() == 2));
     }
 
@@ -208,38 +217,42 @@ mod tests {
         let content = Content::of(&order);
         let read = |p: &str| compiled(p)?.read(&content);
         assert_eq!(
-            read("/o:order/o:id").expect("reads"),
+            read("/o:order/o:id").expect("the expression should read"),
             Some(ScalarValue::Text("A1".into()))
         );
         assert_eq!(
-            read("/o:order/@currency").expect("reads"),
+            read("/o:order/@currency").expect("the expression should read"),
             Some(ScalarValue::Text("SEK".into()))
         );
         assert_eq!(
-            read("count(//o:line)").expect("reads"),
+            read("count(//o:line)").expect("the expression should read"),
             Some(ScalarValue::Integer(2))
         );
         assert_eq!(
-            read("sum(//o:qty) div 4").expect("reads"),
+            read("sum(//o:qty) div 4").expect("the expression should read"),
             Some(ScalarValue::Decimal(1.25))
         );
         assert_eq!(
-            read("//o:qty > 1").expect("reads"),
+            read("//o:qty > 1").expect("the expression should read"),
             Some(ScalarValue::Bool(true))
         );
-        assert_eq!(read("//o:nowhere").expect("reads"), None);
+        assert_eq!(
+            read("//o:nowhere").expect("the expression should read"),
+            None
+        );
         assert!(read("count(").is_err());
     }
 
     #[test]
     fn an_expression_is_built_once_per_thread_however_many_messages_it_reads() {
         let expression = "/o:order/o:line[2]/o:sku";
-        let sku = compiled(expression).expect("compiles");
+        let sku = compiled(expression).expect("the expression should compile");
         let before = BUILT.with(std::cell::Cell::get);
         for _ in 0..1000 {
             let order = stream(ORDER);
             assert_eq!(
-                sku.read(&Content::of(&order)).expect("reads"),
+                sku.read(&Content::of(&order))
+                    .expect("the expression should read"),
                 Some(ScalarValue::Text("Y".into()))
             );
         }
@@ -254,26 +267,27 @@ mod tests {
         let mut rewriting = Rewriting::of(&stream(ORDER), StreamId::new(2));
         let mut write =
             |p: &str, v: ScalarValue| compiled(p).and_then(|c| c.write(&mut rewriting, v));
-        write("//o:line[2]/o:qty", ScalarValue::Integer(9)).expect("writes");
-        write("/o:order/@currency", ScalarValue::Text("EUR".into())).expect("writes");
+        write("//o:line[2]/o:qty", ScalarValue::Integer(9)).expect("the expression should write");
+        write("/o:order/@currency", ScalarValue::Text("EUR".into()))
+            .expect("the expression should write");
         assert!(write("//o:nowhere", ScalarValue::Null).is_err());
         assert!(write("count(//o:line)", ScalarValue::Null).is_err());
         assert!(write("/o:order/o:id", ScalarValue::Binary(vec![1])).is_err());
-        let out = rewriting.finish().expect("finishes");
+        let out = rewriting.finish().expect("the rewriting should finish");
         assert_eq!(out.id(), StreamId::new(2));
         assert_eq!(out.media_type(), Some("application/xml"));
         let back = Content::of(&out);
         let read = |p: &str| compiled(p)?.read(&back);
         assert_eq!(
-            read("//o:line[2]/o:qty").expect("reads"),
+            read("//o:line[2]/o:qty").expect("the expression should read"),
             Some(ScalarValue::Text("9".into()))
         );
         assert_eq!(
-            read("/o:order/@currency").expect("reads"),
+            read("/o:order/@currency").expect("the expression should read"),
             Some(ScalarValue::Text("EUR".into()))
         );
         assert_eq!(
-            read("/o:order/o:id").expect("reads"),
+            read("/o:order/o:id").expect("the expression should read"),
             Some(ScalarValue::Text("A1".into()))
         );
     }
@@ -281,7 +295,7 @@ mod tests {
     #[test]
     fn a_stream_that_is_not_xml_and_an_expression_that_does_not_compile_are_refused() {
         let broken = stream("<a><b></a>");
-        let id = compiled("/a").expect("compiles");
+        let id = compiled("/a").expect("the expression should compile");
         assert!(id.read(&Content::of(&broken)).is_err());
         assert!(
             id.write(
@@ -298,32 +312,40 @@ mod tests {
 
     #[test]
     fn selected_nodes_are_located_and_a_test_holds_at_each() {
-        let document = Document::parse(ORDER).expect("parses");
-        let ready = |text: &str| Expression::compile(text, &order_namespaces()).expect("compiles");
+        let document = Document::parse(ORDER).expect("the order should parse");
+        let ready = |text: &str| {
+            Expression::compile(text, &order_namespaces()).expect("the expression should compile")
+        };
         let lines = ready("//o:line");
         let found = lines
             .ready()
-            .expect("ready")
+            .expect("the expression should be built here")
             .select(&document)
-            .expect("selects");
+            .expect("the expression should select");
         let at: Vec<String> = found.iter().map(|node| node.location()).collect();
         assert_eq!(at, ["/order/line[1]", "/order/line[2]"]);
         let more = ready("o:qty > 2");
-        let more = more.ready().expect("ready");
+        let more = more.ready().expect("the expression should be built here");
         let held: Vec<bool> = found
             .iter()
-            .map(|node| more.holds(*node).expect("holds"))
+            .map(|node| more.holds(*node).expect("the test should evaluate"))
             .collect();
         assert_eq!(held, [false, true]);
         let currency = ready("/o:order/@currency");
-        let currency = currency.ready().expect("ready").select(&document);
-        assert_eq!(currency.expect("selects")[0].location(), "/order/@currency");
+        let currency = currency
+            .ready()
+            .expect("the expression should be built here")
+            .select(&document);
+        assert_eq!(
+            currency.expect("the expression should select")[0].location(),
+            "/order/@currency"
+        );
         let counted = ready("count(//o:line)");
         let selected = counted
             .ready()
-            .expect("ready")
+            .expect("the expression should be built here")
             .select(&document)
-            .expect("selects");
+            .expect("the expression should select");
         assert_eq!(selected.len(), 0, "a computed value selects nothing");
     }
 
@@ -335,16 +357,19 @@ mod tests {
                     <?keep me?></o:order>";
         let bytes = <Document as path::Editable>::open(text.as_bytes())
             .and_then(path::Editable::into_bytes)
-            .expect("writes");
-        let back = String::from_utf8(bytes).expect("UTF-8");
-        let read = codec::xml::tree::Document::parse(&back).expect("reads back");
+            .expect("the expression should write");
+        let back = String::from_utf8(bytes).expect("the written XML should be UTF-8");
+        let read = codec::xml::tree::Document::parse(&back).expect("the written XML should read");
         let root = read.root_element();
         assert_eq!(
             (root.name(), root.namespace()),
             ("o:order", Some("urn:example:order"))
         );
         assert_eq!(root.attribute_in("urn:x", "flag"), Some("1"), "{back}");
-        let line = root.elements().next().expect("line");
+        let line = root
+            .elements()
+            .next()
+            .expect("the order should hold a line");
         assert_eq!(
             (line.namespace(), line.text()),
             (Some("urn:d"), Some("t&u"))
