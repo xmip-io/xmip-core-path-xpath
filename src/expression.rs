@@ -232,11 +232,12 @@ fn step(location: &mut String, element: sxd_document::dom::Element<'_>) {
     let siblings = parent.children();
     let elements = siblings
         .into_iter()
-        .filter_map(sxd_document::dom::ChildOfElement::element);
-    for sibling in elements.filter(|sibling| sibling.name().local_part() == name) {
-        named += 1;
+        .filter_map(sxd_document::dom::ChildOfElement::element)
+        .filter(|sibling| sibling.name().local_part() == name);
+    for (count, sibling) in (1_usize..).zip(elements) {
+        named = count;
         if sibling == element {
-            ordinal = Some(named);
+            ordinal = Some(count);
         }
     }
     if named != 1 {
