@@ -10,6 +10,8 @@
 //! and each namespace it declares where it declares it, so a document
 //! written back reads as it was written.
 
+use std::fmt;
+
 use codec::xml::tree::{self, Node};
 use contract::ContractError;
 use path::{Editable, Form};
@@ -61,6 +63,12 @@ impl Document {
     /// The document node, where an absolute expression starts.
     pub(crate) fn root(&self) -> sxd_xpath::nodeset::Node<'_> {
         self.package.as_document().root().into()
+    }
+}
+
+impl fmt::Debug for Document {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Document").finish_non_exhaustive()
     }
 }
 

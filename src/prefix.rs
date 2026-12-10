@@ -10,23 +10,25 @@
 use std::collections::BTreeSet;
 
 /// Every prefix `expression` uses, once each, in order.
-pub fn used(expression: &str) -> BTreeSet<&str> {
+pub(crate) fn used(expression: &str) -> BTreeSet<&str> {
     let mut prefixes = BTreeSet::new();
     let mut rest = expression;
     while let Some(first) = rest.chars().next() {
+        let after_first = rest.get(first.len_utf8()..).unwrap_or_default();
         if first == '\'' || first == '"' {
-            rest = rest[1..].find(first).map_or("", |end| &rest[end + 2..]);
+            rest = after_first.split_once(first).map_or("", |(_, after)| after);
         } else if starts_name(first) {
             let length = rest.find(|c: char| !in_name(c)).unwrap_or(rest.len());
-            let (name, after) = rest.split_at(length);
-            if after.starts_with(':') && !after.starts_with("::") {
-                prefixes.insert(name);
-                rest = &after[1..];
-            } else {
-                rest = after;
+            let (name, after) = rest.split_at_checked(length).unwrap_or((rest, ""));
+            match after.strip_prefix(':') {
+                Some(local) if !local.starts_with(':') => {
+                    prefixes.insert(name);
+                    rest = local;
+                }
+                _ => rest = after,
             }
         } else {
-            rest = &rest[first.len_utf8()..];
+            rest = after_first;
         }
     }
     prefixes

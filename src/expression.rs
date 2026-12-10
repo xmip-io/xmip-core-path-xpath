@@ -9,8 +9,10 @@
 //! through the document (ADR-0066, amendment 2026-11-08), and one the
 //! namespaces do not bind is refused as it compiles.
 
+use core::fmt::NumBuffer;
 use std::cell::RefCell;
 use std::collections::HashMap;
+use std::fmt;
 use std::rc::Rc;
 
 use contract::ContractError;
@@ -136,6 +138,14 @@ pub struct Ready<'e> {
     expression: &'e Expression,
 }
 
+impl fmt::Debug for Ready<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Ready")
+            .field("expression", self.expression)
+            .finish_non_exhaustive()
+    }
+}
+
 impl Ready<'_> {
     /// Its value at `at`.
     pub(crate) fn evaluate<'d>(&self, at: Node<'d>) -> Result<Value<'d>, ContractError> {
@@ -182,40 +192,57 @@ impl Selected<'_> {
         let mut current = Some(self.0);
         while let Some(here) = current {
             match here {
-                Node::Element(element) => steps.push(step(element)),
-                Node::Attribute(attribute) => {
-                    steps.push(format!("@{}", attribute.name().local_part()));
-                }
+                Node::Element(_) | Node::Attribute(_) => steps.push(here),
                 Node::Root(_) => break,
                 _ => {}
             }
             current = here.parent();
         }
-        steps.reverse();
-        format!("/{}", steps.join("/"))
+        let mut location = String::new();
+        for here in steps.into_iter().rev() {
+            location.push('/');
+            match here {
+                Node::Element(element) => step(&mut location, element),
+                Node::Attribute(attribute) => {
+                    location.push('@');
+                    location.push_str(attribute.name().local_part());
+                }
+                _ => {}
+            }
+        }
+        if location.is_empty() {
+            location.push('/');
+        }
+        location
     }
 }
 
-fn step(element: sxd_document::dom::Element<'_>) -> String {
+/// `element`'s step written onto `location`: its name, and its ordinal
+/// among its siblings of that name where there are more than one.
+fn step(location: &mut String, element: sxd_document::dom::Element<'_>) {
     let name = element.name().local_part();
+    location.push_str(name);
     let Some(parent) = element
         .parent()
         .and_then(sxd_document::dom::ParentOfChild::element)
     else {
-        return name.to_string();
+        return;
     };
-    let siblings: Vec<sxd_document::dom::Element<'_>> = parent
-        .children()
+    let (mut named, mut ordinal) = (0_usize, None);
+    let siblings = parent.children();
+    let elements = siblings
         .into_iter()
         .filter_map(sxd_document::dom::ChildOfElement::element)
-        .filter(|sibling| sibling.name().local_part() == name)
-        .collect();
-    if siblings.len() == 1 {
-        return name.to_string();
+        .filter(|sibling| sibling.name().local_part() == name);
+    for (count, sibling) in (1_usize..).zip(elements) {
+        named = count;
+        if sibling == element {
+            ordinal = Some(count);
+        }
     }
-    let ordinal = siblings
-        .iter()
-        .position(|sibling| *sibling == element)
-        .map_or(1, |index| index + 1);
-    format!("{name}[{ordinal}]")
+    if named != 1 {
+        location.push('[');
+        location.push_str(ordinal.unwrap_or(1).format_into(&mut NumBuffer::new()));
+        location.push(']');
+    }
 }
